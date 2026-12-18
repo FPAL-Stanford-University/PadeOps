@@ -16,6 +16,7 @@ module CompressibleGrid
     use TKEBudgetMod,          only: tkeBudget
     use ScaleDecompositionMod, only: scaleDecomposition
     use sgsmod_cgrid,          only: sgs_cgrid
+    use probesMod,             only: probes
     implicit none
 
     integer, parameter :: rho_index    = 1 
@@ -119,6 +120,10 @@ module CompressibleGrid
         type(multiblocktopol), allocatable :: mbtopology
         logical :: debugflag = .false.
 
+        ! Probes
+        logical :: useProbes = .false., debugProbes = .false.
+        type(probes), allocatable :: probedat
+
         contains
             procedure          :: init
             procedure          :: destroy_grid
@@ -206,6 +211,9 @@ contains
         logical     :: useSGS = .false., useMultiBlock = .false.
         logical     :: xmetric=.false., ymetric=.false., zmetric=.false.
         logical     :: debugflag = .false., xplbc = .false.
+        logical     :: debugProbes = .false., useProbes = .false.
+        real(rkind), allocatable, dimension(:,:) :: probe_locs
+        integer     :: probeDumpFreq = 100, nprobes
 
         namelist /INPUT/ nx, ny, nz, tstop, dt, CFL, nsteps, inputdir, &
                          outputdir, vizprefix, tviz, reduce_precision, &
@@ -213,7 +221,7 @@ contains
                              derivative_x, derivative_y, derivative_z, &
                                          filter_x, filter_y, filter_z, &
                                           xmetric,  ymetric,  zmetric, &
-                                          useMultiBlock,   prow, pcol, &
+                               useProbes, useMultiBlock,   prow, pcol, &
                                  M2,rho2,p2,SkewSymm, debugflag, xplbc
         namelist /CINPUT/  ns, gam, Rgas, Cmu, Cbeta, Ckap, Cdiff, CY, &
                              inviscid, nrestart, rewrite_viz, vizramp, &
@@ -603,11 +611,34 @@ contains
             call message(0,"Forcing terms ON")
         endif
 
+        ! Probes
+        this%useProbes = useProbes
+        if (this%useProbes) then
+            allocate(probe_locs(3,20))
+            !print '(a,3(i5,1x))', '+++:', nrank, size(probe_locs, 1), size(probe_locs, 2)
+            call hook_probes(inputfile, probe_locs, nprobes, probeDumpFreq, debugProbes)
+            if (.not. allocated(probe_locs)) then
+                call GracefulExit("You forgot to set the probe locations in initialize.F90 file for the problem.",123)
+            endif
+            if (size(probe_locs,2) > 999) then
+                call GracefulExit("Maximum number of probes allowed is 999",123)
+            endif
+            !print '(a,3(i5,1x),12(e19.12,1x))', '+++---:', nrank, nprobes, probeDumpFreq, probe_locs(1:3,1:nprobes)
+            allocate(this%probedat)
+            call this%probedat%init(nprobes, probe_locs, this%mesh, this%dxs, this%dys, this%dzs, 2, this%step, 12, this%outputdir, probeDumpFreq, debugProbes)
+            if(allocated(probe_locs)) deallocate(probe_locs)
+        endif
+
     end subroutine
 
 
     subroutine destroy_grid(this)
         class(cgrid), intent(inout) :: this
+
+        if(this%useProbes) then
+          call this%probedat%destroy()
+          deallocate(this%probedat)
+        endif
 
         if (allocated(this%mesh)) deallocate(this%mesh) 
         if (allocated(this%fields)) deallocate(this%fields) 
@@ -1340,6 +1371,10 @@ contains
               call hook_timestep(this%decomp, this%der, this%dx, this%dy, this%dz, this%mesh, this%fields, this%mix, this%step, this%tsim, this%outputdir)
             endif
           
+            if (this%useProbes) then
+              call this%probedat%populate_probes(this%tsim, this%fields)
+            endif
+
             ! Write out vizualization dump if vizcond is met 
             if (vizcond) then
                 call hook_output(this%decomp, this%der, this%dx, this%dy, this%dz, this%outputdir, this%mesh, this%fields, this%mix, this%tsim, this%viz%vizcount)
@@ -1347,6 +1382,11 @@ contains
                 call this%getRHS(rhs, .false.)
                 call this%write_viz()
                 vizcond = .FALSE.
+
+                !if(this%useProbes) then
+                !  call this%probedat%dump_probes()
+                !endif
+
             end if
             
             ! Write restart file

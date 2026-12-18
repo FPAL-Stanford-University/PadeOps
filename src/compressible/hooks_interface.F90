@@ -141,4 +141,15 @@ module cgrid_hooks
         end subroutine
     end interface
 
+    interface hook_probes
+        subroutine hook_probes(inputfile, probe_locs, nprobes, probeDumpFreq, debugProbes)
+            use kind_parameters, only: rkind
+            implicit none
+            character(len=*),            intent(in)    :: inputfile
+            real(rkind), dimension(:,:), intent(inout) :: probe_locs
+            integer, intent(out) :: nprobes, probeDumpFreq
+            logical, intent(out) :: debugProbes
+        end subroutine
+    end interface
+
 end module

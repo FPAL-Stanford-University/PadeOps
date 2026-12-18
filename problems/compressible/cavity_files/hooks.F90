@@ -33,6 +33,7 @@ module Cavity_data
     integer :: n_prof
     real(rkind) :: yloc,val,uq=zero
     real(rkind), allocatable :: y_prof(:), u_prof(:), inp_prfl(:)
+    real(rkind) :: probe_locs_temp(3,20)
 
 contains
 
@@ -722,6 +723,40 @@ subroutine initfields(decomp,dx,dy,dz,inputfile,mesh,fields,mix,tsim,tstop,dt,tv
         call mygfil%init(decomp, periodicx, periodicy, periodicz, "gaussian", "gaussian", "gaussian" )
     end associate
     deallocate(y_prof,u_prof)
+end subroutine
+
+subroutine hook_probes(inputfile, probe_locs, nprobes, probeDumpFreq, debugProbes)
+    use kind_parameters, only: rkind,clen
+    use Cavity_data
+
+    implicit none
+    character(len=clen),         intent(in)    :: inputfile
+    real(rkind), dimension(1:3,1:20), intent(inout) :: probe_locs
+    integer, intent(out) :: nprobes
+    integer, intent(out) :: probeDumpFreq
+    logical, intent(out) :: debugProbes
+
+    integer :: iounit, idx
+
+    ! IMPORTANT : Convention is to allocate probe_locs(3,nprobes)
+    ! probe_locs_tmp(1,i) : x -location of the i-th probe
+    ! probe_locs_tmp(2,i) : y -location of the i-th probe
+    ! probe_locs_tmp(3,i) : z -location of the i-th probe
+
+    namelist /PROBES/ nprobes, probe_locs_temp, probeDumpFreq, debugProbes
+
+    ioUnit = 15
+    open(unit=ioUnit, file=trim(inputfile), form='FORMATTED')
+    read(unit=ioUnit, NML=PROBES)
+    close(ioUnit)
+
+    !print '(5(i5,1x),6(e21.14,1x))', nrank, nprobes, size(probe_locs, 1), size(probe_locs, 2), probeDumpFreq, probe_locs_temp(:,1:2)
+    !print *, nrank, debugProbes
+
+    do idx = 1, nprobes
+      probe_locs(1:3,idx) = probe_locs_temp(1:3,idx)
+    enddo
+
 end subroutine
 
 subroutine hook_output(decomp,der,dx,dy,dz,outputdir,mesh,fields,mix,tsim,vizcount)
