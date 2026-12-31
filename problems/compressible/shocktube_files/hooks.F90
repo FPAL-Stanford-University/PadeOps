@@ -39,11 +39,11 @@ subroutine meshgen(decomp, dx, dy, dz, mesh, inputfile, xmetric, ymetric, zmetri
     character(len=*),                intent(in)    :: inputfile
     logical,                         intent(in   ) :: xmetric, ymetric, zmetric
     real(rkind), dimension(:,:,:  ), intent(inout) :: xi, eta, zeta
-    real(rkind), dimension(:      ), intent(inout) :: dxs, dys, dzs
+    real(rkind), dimension(:,:,:  ), intent(inout) :: dxs, dys, dzs
     real(rkind), dimension(:,:,:,:), target,intent(in):: xbuf, zbuf
     real(rkind), dimension(:,:,:), pointer :: xtmp1, xtmp2, ztmp1, ztmp2
-
-    namelist /PROBINPUT/ ns, Lx, Ly, Lz, Pr, Sc, gam, Rgas, mu_ref, pLef, pRig, rhoLef, rhoRig
+    real(rkind) :: thick = 2.5d0
+    namelist /PROBINPUT/ ns, Lx, Ly, Lz, Pr, Sc, gam, Rgas, mu_ref, pLef, pRig, rhoLef, rhoRig, thick
 
     ioUnit = 15
     open(unit=ioUnit, file=trim(inputfile), form='FORMATTED')
@@ -68,7 +68,7 @@ subroutine meshgen(decomp, dx, dy, dz, mesh, inputfile, xmetric, ymetric, zmetri
         dy = Ly/real(ny-1,rkind)
         dz = dx
         
-        x1 = -0.285_rkind   ! location of diaphragm
+        x1 = -0.5_rkind   ! left end of the domain
         !print*, nx, ny,nz,ix1,ixn,iy1,iyn,iz1,izn
 
         do k=1,size(mesh,3)
@@ -84,6 +84,7 @@ subroutine meshgen(decomp, dx, dy, dz, mesh, inputfile, xmetric, ymetric, zmetri
     dxs = dx
     dys = dy
     dzs = dz
+    print *, dx, dy, dz
    
     end associate
 
@@ -96,12 +97,13 @@ subroutine initfields(decomp,dx,dy,dz,inputfile,mesh,fields,mix,tsim,tstop,dt,tv
                                            p_index,T_index,e_index,Ys_index
     use decomp_2d,        only: decomp_info
     use MixtureEOSMod,    only: mixture
+    use reductions,       only: P_MAXVAL,P_MINVAL
     use IdealGasEOS,                 only: idealgas
     use SutherLandViscosityMod,      only: sutherlandViscosity
     use ConstRatioBulkViscosityMod,  only: constRatioBulkViscosity
     use SutherLandConductivityMod,   only: SutherLandConductivity
     use ConstSchmidtDiffusivityMod,  only: constSchmidtDiffusivity
-    use exits,                       only: GracefulExit, message, nancheck
+    use exits,                       only: GracefulExit, message, nancheck, message_min_max
  
     use shocktube_data
 
@@ -116,11 +118,11 @@ subroutine initfields(decomp,dx,dy,dz,inputfile,mesh,fields,mix,tsim,tstop,dt,tv
     type(sutherlandViscosity) :: shearvisc
     type(constRatioBulkViscosity) :: bulkvisc
     type(sutherlandConductivity) :: thermcond
-    real(rkind) :: S, Sk, T0
+    real(rkind) :: S, Sk, T0, thick = 2.5d0
     integer :: i,j, k, iounit, nx, ny, nz, nxl, nyl, nzl
     real(rkind), dimension(decomp%ysz(1),decomp%ysz(2),decomp%ysz(3)) :: tmp
 
-    namelist /PROBINPUT/ ns, Lx, Ly, Lz, Pr, Sc, gam, Rgas, mu_ref, pLef, pRig, rhoLef, rhoRig
+    namelist /PROBINPUT/ ns, Lx, Ly, Lz, Pr, Sc, gam, Rgas, mu_ref, pLef, pRig, rhoLef, rhoRig, thick
 
     ioUnit = 11
     open(unit=ioUnit, file=trim(inputfile), form='FORMATTED')
@@ -150,7 +152,7 @@ subroutine initfields(decomp,dx,dy,dz,inputfile,mesh,fields,mix,tsim,tstop,dt,tv
         call mix%update(Ys)     
      
         ! Initialise the flow field
-        tmp = half * ( one+tanh(x/(dx)) )
+        tmp = half * ( one+tanh(x/(thick*dx)) )
 
         rho = (one-tmp)*rhoLef + tmp*rhoRig
         u   = zero
@@ -158,7 +160,14 @@ subroutine initfields(decomp,dx,dy,dz,inputfile,mesh,fields,mix,tsim,tstop,dt,tv
         w   = zero
         p   = (one-tmp)*pLef + tmp*pRig
         T   = p/(rho*Rgas) 
-           
+        call message(1, "Initialized Values:")
+        call message_min_max(2,"u  : ", P_MAXVAL(u), P_MINVAL(u))
+        call message_min_max(2,"v  : ", P_MAXVAL(v), P_MINVAL(v))
+        call message_min_max(2,"w  : ", P_MAXVAL(w), P_MINVAL(w))
+        call message_min_max(2,"rho: ", P_MAXVAL(rho), P_MINVAL(rho))
+        call message_min_max(2,"p  : ", P_MAXVAL(p), P_MINVAL(p))
+        call message_min_max(2,"T  : ", P_MAXVAL(T), P_MINVAL(T))
+
     end associate
 
 end subroutine
@@ -207,7 +216,7 @@ subroutine hook_output(decomp,der,dx,dy,dz,outputdir,mesh,fields,mix,tsim,vizcou
     end associate
 end subroutine
 
-subroutine hook_bc(decomp,mesh,fields,mix,tsim,x_bc,y_bc,z_bc)
+subroutine hook_bc(decomp,mesh,fields,mix,tsim,x_bc,y_bc,z_bc,newTimeStep,step,xplbc,xplbcInflow,numtbcIn,tbcIn,xplbcin_type)
     use kind_parameters,  only: rkind
     use constants,        only: zero
     use CompressibleGrid, only: rho_index,u_index,v_index,w_index,p_index,T_index,e_index,mu_index,bulk_index,kap_index
@@ -218,11 +227,14 @@ subroutine hook_bc(decomp,mesh,fields,mix,tsim,x_bc,y_bc,z_bc)
 
     implicit none
     type(decomp_info),               intent(in)    :: decomp
-    type(mixture),                   intent(in)    :: mix
-    real(rkind),                     intent(in)    :: tsim
     real(rkind), dimension(:,:,:,:), intent(in)    :: mesh
     real(rkind), dimension(:,:,:,:), intent(inout) :: fields
+    type(mixture),                   intent(in)    :: mix
+    real(rkind),                     intent(in)    :: tsim, tbcIn
     integer, dimension(2),           intent(in)    :: x_bc, y_bc, z_bc
+    logical,                         intent(in)    :: newTimeStep, xplbc
+    integer,                         intent(in)    :: step, xplbcin_type, numtbcIn
+    real(rkind), dimension(:,:,:,:), intent(in)    :: xplbcInflow
 
     associate( rho    => fields(:,:,:, rho_index), u   => fields(:,:,:,  u_index), &
                  v    => fields(:,:,:,   v_index), w   => fields(:,:,:,  w_index), &
@@ -233,13 +245,13 @@ subroutine hook_bc(decomp,mesh,fields,mix,tsim,x_bc,y_bc,z_bc)
     end associate
 end subroutine
 
-subroutine hook_timestep(decomp,mesh,fields,mix,step,tsim,sgsmodel)
-!subroutine hook_timestep(decomp,mesh,fields,mix,tsim)
+subroutine hook_timestep(decomp,der,dx,dy,dz,mesh,fields,mix,step,tsim,outputdir,sgsmodel)
     use kind_parameters,  only: rkind
     use CompressibleGrid, only: rho_index,u_index,v_index,w_index,p_index,T_index,e_index,mu_index,bulk_index,kap_index
     use decomp_2d,        only: decomp_info
+    use DerivativesMod,   only: derivatives
     use MixtureEOSMod,    only: mixture
-    use exits,            only: message
+    use exits,            only: message, message_min_max
     use sgsmod_cgrid,     only: sgs_cgrid
     use reductions,       only: P_MAXVAL,P_MINVAL
 
@@ -247,11 +259,13 @@ subroutine hook_timestep(decomp,mesh,fields,mix,step,tsim,sgsmodel)
 
     implicit none
     type(decomp_info),               intent(in) :: decomp
-    type(mixture),                   intent(in) :: mix
-    real(rkind),                     intent(in) :: tsim
-    integer,                         intent(in) :: step
+    type(derivatives),               intent(in) :: der
+    real(rkind),                     intent(in) :: dx,dy,dz,tsim
     real(rkind), dimension(:,:,:,:), intent(in) :: mesh
     real(rkind), dimension(:,:,:,:), intent(in) :: fields
+    type(mixture),                   intent(in) :: mix
+    integer,                         intent(in) :: step
+    character(len=*),                intent(in) :: outputdir
     type(sgs_cgrid), optional,       intent(in) :: sgsmodel
 
     associate( rho    => fields(:,:,:, rho_index), u   => fields(:,:,:,  u_index), &
@@ -260,7 +274,13 @@ subroutine hook_timestep(decomp,mesh,fields,mix,step,tsim,sgsmodel)
                  e    => fields(:,:,:,   e_index), mu  => fields(:,:,:, mu_index), &
                  bulk => fields(:,:,:,bulk_index), kap => fields(:,:,:,kap_index), &
                  x => mesh(:,:,:,1), y => mesh(:,:,:,2), z => mesh(:,:,:,3) )
-        
+
+        call message_min_max(2,"u  : ", P_MAXVAL(u), P_MINVAL(u))
+        call message_min_max(2,"v  : ", P_MAXVAL(v), P_MINVAL(v))
+        call message_min_max(2,"w  : ", P_MAXVAL(w), P_MINVAL(w))
+        call message_min_max(2,"rho: ", P_MAXVAL(rho), P_MINVAL(rho))
+        call message_min_max(2,"p  : ", P_MAXVAL(p), P_MINVAL(p))
+        call message_min_max(2,"T  : ", P_MAXVAL(T), P_MINVAL(T))
         call message(2,"Maximum shear viscosity",P_MAXVAL(mu))
         call message(2,"Maximum bulk viscosity",P_MAXVAL(bulk))
         call message(2,"Minimum bulk viscosity",P_MINVAL(bulk))
@@ -285,3 +305,18 @@ subroutine hook_source(decomp,mesh,fields,mix,tsim,rhs)
     real(rkind), dimension(:,:,:,:), intent(inout) :: rhs
 
 end subroutine
+
+subroutine hook_probes(inputfile, probe_locs, nprobes, probeDumpFreq, debugProbes)
+    use kind_parameters, only: rkind,clen
+    use shocktube_data
+
+    implicit none
+    character(len=clen),         intent(in)    :: inputfile
+    real(rkind), dimension(1:3,1:20), intent(inout) :: probe_locs
+    integer, intent(out) :: nprobes
+    integer, intent(out) :: probeDumpFreq
+    logical, intent(out) :: debugProbes
+
+
+end subroutine
+

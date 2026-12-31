@@ -268,8 +268,6 @@ contains
         class(multiblocktopol), intent(in), optional, target :: mbtopology
         real(rkind), dimension(:,:,:), pointer :: xtmp1, xtmp2, ztmp1, ztmp2
 
-        integer :: imb
-
         if (present(xbuf) .and. present(zbuf)) then
             xtmp1 => xbuf(:,:,:,1)
             xtmp2 => xbuf(:,:,:,2)
@@ -297,18 +295,8 @@ contains
 
         if(present(mbtopology)) then
             this%mbtopology => mbtopology
-            !this%num_blocks = size(mbtopo, 2)
-            !allocate(this%mbtopo(6, this%num_blocks))
-            !do imb = 1, this%num_blocks
-            !    this%mbtopo(1:6, imb) = mbtopo(1:6, imb)
-            !enddo
         else
             this%mbtopology => null()
-            !this%num_blocks = 1
-            !allocate(this%mbtopo(6, this%num_blocks))
-            !this%mbtopo(1, 1) = 1;      this%mbtopo(2, 1) = this%nxg
-            !this%mbtopo(3, 1) = 1;      this%mbtopo(4, 1) = this%nyg
-            !this%mbtopo(5, 1) = 1;      this%mbtopo(6, 1) = this%nzg
         endif
 
         if( (associated(this%mbtopology)) .and. (.not. (method_x=='cd10')) ) then
@@ -790,10 +778,10 @@ contains
               do imb = 1, this%mbtopology%x_num_blocks
                 b1 = bc1
                 bn = bcn
-                if (imb==1) then
-                  b1 = 1
-                  bn = 1
-                end if
+                !if (imb==1) then
+                !  b1 = 1
+                !  bn = 1
+                !end if
                 nxst = this%mbtopology%xst(1, imb);   nxen = this%mbtopology%xen(1, imb)
                 nyst = this%mbtopology%xst(2, imb);   nyen = this%mbtopology%xen(2, imb)
                 nzst = this%mbtopology%xst(3, imb);   nzen = this%mbtopology%xen(3, imb)

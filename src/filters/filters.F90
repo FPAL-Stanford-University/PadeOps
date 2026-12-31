@@ -386,10 +386,10 @@ contains
             do imb = 1, this%mbtopology%x_num_blocks
               b1 = bc1
               bn = bcn
-              if (imb==1) then
-                b1 = 1
-                bn = 1
-              end if
+              !if (imb==1) then
+              !  b1 = 1
+              !  bn = 1
+              !end if
               nxst = this%mbtopology%xst(1, imb);   nxen = this%mbtopology%xen(1, imb)
               nyst = this%mbtopology%xst(2, imb);   nyen = this%mbtopology%xen(2, imb)
               nzst = this%mbtopology%xst(3, imb);   nzen = this%mbtopology%xen(3, imb)
@@ -405,10 +405,10 @@ contains
             do imb = 1, this%mbtopology%x_num_blocks
               b1 = bc1
               bn = bcn
-              if (imb==1) then
-                b1 = 1
-                bn = 1
-              end if
+              !if (imb==1) then
+              !  b1 = 1
+              !  bn = 1
+              !end if
               nxst = this%mbtopology%xst(1, imb);   nxen = this%mbtopology%xen(1, imb)
               nyst = this%mbtopology%xst(2, imb);   nyen = this%mbtopology%xen(2, imb)
               nzst = this%mbtopology%xst(3, imb);   nzen = this%mbtopology%xen(3, imb)
